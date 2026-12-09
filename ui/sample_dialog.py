@@ -5,7 +5,7 @@ from tkinter import ttk, messagebox
 
 from core import engine
 from . import theme
-from .widgets import ImagePreview
+from .widgets import HatchRule, ImagePreview, section_header, split_evenly
 
 HELP = ("Type exactly what this handwriting says, using the same layout as the page "
         "(# heading, - bullet, 1. numbered). Or click Auto-draft and just fix the mistakes.")
@@ -22,18 +22,25 @@ class SampleDialog(tk.Toplevel):
         self.sample = sample
         self.path = image_path or self.store.sample_path(sample)
         self.title("Handwriting sample")
-        self.geometry("1100x700")
+        self.geometry("1120x720")
+        self.configure(bg=theme.PAPER)
         self.transient(app.root)
 
+        bar = ttk.Frame(self, padding=(14, 8, 14, 12))
+        bar.pack(side="bottom", fill="x")
+        HatchRule(self, height=7, spacing=6, color=theme.RULE).pack(side="bottom", fill="x", padx=14)
+
         split = ttk.PanedWindow(self, orient="horizontal")
-        split.pack(fill="both", expand=True, padx=6, pady=6)
-        preview = ImagePreview(split, relief="sunken")
+        split.pack(fill="both", expand=True, padx=14, pady=(14, 6))
+        preview = ImagePreview(split)
         split.add(preview, weight=1)
-        right = ttk.Frame(split)
+        right = ttk.Frame(split, padding=(10, 0, 0, 0))
         split.add(right, weight=1)
-        ttk.Label(right, text=HELP, style="Muted.TLabel", wraplength=480, justify="left").pack(anchor="w")
-        self.text = tk.Text(right, wrap="word", undo=True, font=theme.FONTS["text"], padx=8, pady=6)
-        self.text.pack(fill="both", expand=True, pady=4)
+        split_evenly(split)
+        section_header(right, "Edit sample" if sample else "New sample", HELP, wraplength=480)
+        self.text = tk.Text(right, wrap="word", undo=True, width=30, height=10)
+        theme.style_text(self.text)
+        self.text.pack(fill="both", expand=True, pady=(0, 8))
         if sample:
             self.text.insert("1.0", sample["text"])
 
@@ -44,14 +51,12 @@ class SampleDialog(tk.Toplevel):
         for value, label in STYLE_CHOICES:
             ttk.Radiobutton(style_row, text=label, value=value, variable=self.style_var).pack(side="left", padx=6)
 
-        bar = ttk.Frame(self, padding=6)
-        bar.pack(fill="x")
-        self.status = ttk.Label(bar, text="")
+        self.status = ttk.Label(bar, text="", style="Muted.TLabel")
         self.status.pack(side="left")
         ttk.Button(bar, text="Cancel", command=self.destroy).pack(side="right")
-        ttk.Button(bar, text="Save sample", command=self.save).pack(side="right", padx=4)
+        ttk.Button(bar, text="Save sample", style="Primary.TButton", command=self.save).pack(side="right", padx=6)
         self.btn_draft = ttk.Button(bar, text="Auto-draft", command=self.autodraft)
-        self.btn_draft.pack(side="right", padx=4)
+        self.btn_draft.pack(side="right")
 
         preview.after(50, lambda: preview.show(self.path))
         self.grab_set()

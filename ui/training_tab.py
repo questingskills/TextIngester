@@ -9,7 +9,7 @@ from core import engine
 from core.pages import expand_paths, is_image
 from . import theme
 from .sample_dialog import SampleDialog
-from .widgets import NumberSetting, add_drop_target, ask_image_files, scrolled
+from .widgets import NumberSetting, add_drop_target, ask_image_files, scrolled, section_header
 
 SAMPLES_HELP = (
     "Photos of your handwriting with the correct text. The app shows the model a few of these "
@@ -39,12 +39,10 @@ class TrainingTab(ttk.Frame):
 
     # =============================== layout ===============================
     def _build_samples_panel(self, parent):
-        left = ttk.Frame(parent, padding=4)
-        ttk.Label(left, text="Handwriting samples", style="Heading.TLabel").pack(anchor="w")
-        ttk.Label(left, text=SAMPLES_HELP, style="Muted.TLabel", wraplength=650,
-                  justify="left").pack(anchor="w", pady=(0, 4))
+        left = ttk.Frame(parent, padding=(10, 12, 8, 8))
+        section_header(left, "Handwriting samples", SAMPLES_HELP, wraplength=700)
         self.counts_label = ttk.Label(left, text="")
-        self.counts_label.pack(anchor="w", pady=(0, 4))
+        self.counts_label.pack(anchor="w", pady=(0, 6))
 
         frame, t = scrolled(left, ttk.Treeview, columns=("pin", "style", "source", "text", "date"),
                             style="Samples.Treeview", selectmode="browse")
@@ -59,42 +57,39 @@ class TrainingTab(ttk.Frame):
         add_drop_target(t, self._on_drop)
 
         b = ttk.Frame(left)
-        b.pack(fill="x", pady=4)
-        ttk.Button(b, text="Add sample…", command=self.add_samples).pack(side="left")
-        ttk.Button(b, text="Edit", command=self.edit_sample).pack(side="left", padx=2)
+        b.pack(fill="x", pady=(10, 0))
+        ttk.Button(b, text="Add sample…", style="Primary.TButton", command=self.add_samples).pack(side="left")
+        ttk.Button(b, text="Edit", command=self.edit_sample).pack(side="left", padx=(6, 2))
         ttk.Button(b, text="Pin / Unpin", command=self.toggle_pin).pack(side="left", padx=2)
         ttk.Button(b, text="Delete", command=self.delete_sample).pack(side="left", padx=2)
-        ttk.Label(b, text="Examples sent per page:").pack(side="left", padx=(20, 4))
-        NumberSetting(b, self.store, "num_examples", 0, 8, width=4).pack(side="left")
-        ttk.Label(b, text="(more = better match, slower)", style="Muted.TLabel").pack(side="left", padx=4)
+        ttk.Label(b, text="(more = better match, slower)", style="Small.TLabel").pack(side="right", padx=(6, 0))
+        NumberSetting(b, self.store, "num_examples", 0, 8, width=4).pack(side="right")
+        ttk.Label(b, text="Examples sent per page").pack(side="right", padx=(0, 6))
         return left
 
     def _build_side_panel(self, parent):
-        right = ttk.Frame(parent, padding=4)
-        ttk.Label(right, text="How I format my notes", style="Heading.TLabel").pack(anchor="w")
-        ttk.Label(right, text=STYLE_HELP, style="Muted.TLabel", wraplength=420,
-                  justify="left").pack(anchor="w", pady=(0, 4))
-        self.style_text = tk.Text(right, wrap="word", height=9, font=theme.FONTS["body"], padx=6, pady=4)
+        right = ttk.Frame(parent, padding=(10, 12, 10, 8))
+        section_header(right, "How I format my notes", STYLE_HELP, wraplength=440)
+        self.style_text = tk.Text(right, wrap="word", height=8)
+        theme.style_text(self.style_text, font="body")
         self.style_text.pack(fill="x")
         self.style_text.insert("1.0", self.store.style)
         row = ttk.Frame(right)
-        row.pack(fill="x", pady=4)
-        ttk.Button(row, text="Save note", command=self.save_style).pack(side="left")
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Button(row, text="Save note", style="Primary.TButton", command=self.save_style).pack(side="left")
         self.btn_suggest = ttk.Button(row, text="Suggest from samples", command=self.suggest_style)
-        self.btn_suggest.pack(side="left", padx=4)
-        self.style_status = ttk.Label(row, text="", style="Muted.TLabel")
+        self.btn_suggest.pack(side="left", padx=6)
+        self.style_status = ttk.Label(row, text="", style="Small.TLabel")
         self.style_status.pack(side="left", padx=4)
 
-        ttk.Label(right, text="Learned word fixes", style="Heading.TLabel").pack(anchor="w", pady=(12, 0))
-        ttk.Label(right, text=FIXES_HELP, style="Muted.TLabel", wraplength=420,
-                  justify="left").pack(anchor="w", pady=(0, 4))
+        section_header(right, "Learned word fixes", FIXES_HELP, wraplength=440, top=22)
         frame, self.fix_tree = scrolled(right, ttk.Treeview, columns=("wrong", "right", "count"),
                                         show="headings", height=8)
         frame.pack(fill="both", expand=True)
         for col, label, width in (("wrong", "Model read", 140), ("right", "Actually", 140), ("count", "Times", 60)):
             self.fix_tree.heading(col, text=label)
             self.fix_tree.column(col, width=width, stretch=col != "count")
-        ttk.Button(right, text="Remove fix", command=self.remove_fix).pack(anchor="w", pady=4)
+        ttk.Button(right, text="Remove fix", command=self.remove_fix).pack(anchor="w", pady=(8, 0))
         return right
 
     # =============================== refresh ===============================
@@ -125,7 +120,7 @@ class TrainingTab(ttk.Frame):
     def _refresh_counts(self):
         c = self.store.style_counts()
         msg = f"{len(self.store.samples)} samples: {c['cursive']} cursive · {c['print']} print · {c['mixed']} mixed"
-        style = "Muted.TLabel"
+        style = "TLabel"
         if self.store.samples and (c["cursive"] == 0 or c["print"] == 0):
             missing = "cursive" if c["cursive"] == 0 else "print"
             msg += f"   ⚠ Add at least one {missing} sample so the model sees both of your styles."

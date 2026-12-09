@@ -37,13 +37,14 @@ core/                  no GUI code; everything here is unit-tested
   pages.py             Page / PageQueue: the photos being transcribed
   docx_out.py          markdown-ish text -> Word document
 ui/
-  theme.py             all colours, fonts and ttk styles: restyle the app here
+  theme.py             pen-and-ink theme: palette, fonts, ttk styles; restyle the app here
   widgets.py           drop zone, image preview, setting-bound inputs
   main_window.py       window, Ollama status bar, background tasks
   transcribe_tab.py    Transcribe tab
   training_tab.py      Train tab
   sample_dialog.py     add/edit sample window
 tests/                 pytest suite
+assets/                the hand-drawn column: header art, drop zone, empty state, app icon
 ```
 
 ## Tests

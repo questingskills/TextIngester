@@ -10,8 +10,8 @@ from tkinter import ttk, filedialog, messagebox
 from core import docx_out, engine, learning
 from core.pages import PageQueue, PageStatus
 from . import theme
-from .widgets import (CheckSetting, DropZone, ImagePreview, NumberSetting, add_drop_target,
-                      ask_image_files, scrolled)
+from .widgets import (CheckSetting, DropZone, HatchRule, ImagePreview, NumberSetting, add_drop_target,
+                      ask_image_files, scrolled, split_evenly)
 
 STATUS_MARKS = {PageStatus.PENDING: "○", PageStatus.WORKING: "…", PageStatus.ERROR: "✖"}
 
@@ -34,13 +34,14 @@ class TranscribeTab(ttk.Frame):
 
     # =============================== layout ===============================
     def _build_queue_panel(self, parent):
-        left = ttk.Frame(parent, padding=4)
-        DropZone(left, "Drop handwriting photos here\n\n(or click to browse)",
+        left = ttk.Frame(parent, padding=(10, 12, 8, 8))
+        DropZone(left, "Drop handwriting here", "photos or a folder · or click to browse",
                  on_paths=self.add_files, on_click=self.browse_files).pack(fill="x")
 
-        ttk.Label(left, text="Pages (in document order):").pack(anchor="w", pady=(8, 2))
-        frame, self.listbox = scrolled(left, tk.Listbox, activestyle="none", font=theme.FONTS["list"],
-                                       exportselection=False)
+        ttk.Label(left, text="Pages", style="Heading.TLabel").pack(anchor="w", pady=(14, 0))
+        ttk.Label(left, text="in document order", style="Small.TLabel").pack(anchor="w", pady=(0, 4))
+        frame, self.listbox = scrolled(left, tk.Listbox, exportselection=False)
+        theme.style_listbox(self.listbox)
         frame.pack(fill="both", expand=True)
         self.listbox.bind("<<ListboxSelect>>", self._on_list_select)
         add_drop_target(self.listbox, self.add_files)
@@ -52,42 +53,47 @@ class TranscribeTab(ttk.Frame):
             ttk.Button(btns, text=text, command=cmd, width=8).pack(side="left", padx=1)
 
         act = ttk.Frame(left)
-        act.pack(fill="x", pady=(6, 0))
-        self.btn_transcribe = ttk.Button(act, text="Transcribe new pages", command=self.transcribe_pending)
+        act.pack(fill="x", pady=(10, 0))
+        self.btn_transcribe = ttk.Button(act, text="Transcribe new pages", style="Primary.TButton",
+                                         command=self.transcribe_pending)
         self.btn_transcribe.pack(side="left", fill="x", expand=True)
         self.btn_redo = ttk.Button(act, text="Redo selected", command=self.redo_selected)
-        self.btn_redo.pack(side="left", padx=(4, 0))
+        self.btn_redo.pack(side="left", padx=(6, 0))
         self.progress = ttk.Progressbar(left, mode="determinate")
-        self.progress.pack(fill="x", pady=(6, 2))
-        self.status = ttk.Label(left, text="Add some photos to get started.", wraplength=320)
+        self.progress.pack(fill="x", pady=(10, 4))
+        self.status = ttk.Label(left, text="Add some photos to get started.", style="Muted.TLabel",
+                                wraplength=330)
         self.status.pack(anchor="w")
         return left
 
     def _build_review_panel(self, parent):
-        right = ttk.Frame(parent, padding=4)
+        right = ttk.Frame(parent, padding=(8, 12, 10, 8))
 
         nav = ttk.Frame(right)
         nav.pack(fill="x")
-        ttk.Button(nav, text="◀ Prev", command=lambda: self.step_page(-1)).pack(side="left")
-        ttk.Button(nav, text="Next ▶", command=lambda: self.step_page(1)).pack(side="left", padx=4)
+        ttk.Button(nav, text="‹ Prev", width=7, command=lambda: self.step_page(-1)).pack(side="left")
+        ttk.Button(nav, text="Next ›", width=7, command=lambda: self.step_page(1)).pack(side="left", padx=6)
         self.page_label = ttk.Label(nav, text="No page selected", style="PageTitle.TLabel")
-        self.page_label.pack(side="left", padx=10)
+        self.page_label.pack(side="left", padx=12)
         ttk.Button(nav, text="Revert to model text", command=self.revert_page).pack(side="right")
 
-        split = ttk.PanedWindow(right, orient="horizontal")
-        split.pack(fill="both", expand=True, pady=4)
-        self.preview = ImagePreview(split, relief="sunken")
-        split.add(self.preview, weight=1)
-        tf = ttk.Frame(split)
-        split.add(tf, weight=1)
-        ttk.Label(tf, text="Check and fix the text. Your fixes teach the app your handwriting.",
-                  style="Muted.TLabel").pack(anchor="w")
-        frame, self.text = scrolled(tf, tk.Text, wrap="word", undo=True, font=theme.FONTS["text"],
-                                    padx=8, pady=6, state="disabled")
-        frame.pack(fill="both", expand=True)
-
+        # bottom bar is packed before the split so it never gets squeezed out on short windows
         save = ttk.Frame(right)
-        save.pack(fill="x")
+        save.pack(side="bottom", fill="x")
+        HatchRule(right, height=7, spacing=6, color=theme.RULE).pack(side="bottom", fill="x", pady=(0, 8))
+
+        split = ttk.PanedWindow(right, orient="horizontal")
+        split.pack(fill="both", expand=True, pady=10)
+        self.preview = ImagePreview(split, placeholder_text="Choose a page to review it here")
+        split.add(self.preview, weight=1)
+        tf = ttk.Frame(split, padding=(6, 0, 0, 0))
+        split.add(tf, weight=1)
+        split_evenly(split)
+        ttk.Label(tf, text="Check and fix the text. Your fixes teach the app your handwriting.",
+                  style="Small.TLabel").pack(anchor="w", pady=(0, 4))
+        frame, self.text = scrolled(tf, tk.Text, wrap="word", undo=True, state="disabled", width=30, height=10)
+        theme.style_text(self.text)
+        frame.pack(fill="both", expand=True)
         self.learn_check = CheckSetting(save, self.store, "learn_from_corrections", "Learn from my corrections")
         self.learn_check.pack(side="left")
         ttk.Label(save, text="· keep").pack(side="left", padx=(6, 2))
@@ -98,8 +104,8 @@ class TranscribeTab(ttk.Frame):
         self.names_check.pack(side="left", padx=10)
         self.btn_open = ttk.Button(save, text="Open document", command=self.open_last, state="disabled")
         self.btn_open.pack(side="right")
-        self.btn_save = ttk.Button(save, text="Save to Word…", command=self.save_docx)
-        self.btn_save.pack(side="right", padx=4)
+        self.btn_save = ttk.Button(save, text="Save to Word…", style="Primary.TButton", command=self.save_docx)
+        self.btn_save.pack(side="right", padx=6)
         return right
 
     # =============================== page list ===============================
@@ -182,9 +188,10 @@ class TranscribeTab(ttk.Frame):
         self.sync_text()
         self.current = page
         self.preview.show(page.path if page else None)
-        self.text.configure(state="normal")
+        editable = page is not None and page.status is PageStatus.DONE
+        self.text.configure(state="normal", fg=theme.INK if editable else theme.MUTED)
         self.text.delete("1.0", "end")
-        if page and page.status is PageStatus.DONE:
+        if editable:
             self.text.insert("1.0", page.text)
             self.text.edit_reset()
         else:

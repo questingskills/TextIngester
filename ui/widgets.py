@@ -51,28 +51,86 @@ def scrolled(parent, widget_cls, **kw):
     return frame, widget
 
 
-class DropZone(tk.Label):
-    """Large click-or-drop target for image files."""
+class HatchRule(tk.Canvas):
+    """A divider drawn like pen hatching: short diagonal strokes over a hairline."""
 
-    def __init__(self, master, text, on_paths, on_click=None, height=6):
-        super().__init__(master, text=text, relief="groove", bd=2, height=height,
-                         bg=theme.COLORS["drop_bg"], fg=theme.COLORS["drop_fg"],
-                         font=theme.FONTS["drop"], cursor="hand2" if on_click else "")
+    def __init__(self, master, height=9, spacing=5, color=None, bg=None):
+        super().__init__(master, height=height, bg=bg or theme.PAPER, highlightthickness=0, bd=0)
+        self._h, self._spacing, self._color = height, spacing, color or theme.INK_SOFT
+        self.bind("<Configure>", lambda e: self._draw(e.width))
+
+    def _draw(self, width):
+        self.delete("all")
+        h = self._h
+        for x in range(0, width + h, self._spacing):
+            self.create_line(x, h - 2, x + h - 4, 1, fill=self._color, width=1)
+        self.create_line(0, h - 1, width, h - 1, fill=theme.INK, width=1)
+
+
+def split_evenly(paned, fraction=0.5):
+    """Place a 2-pane PanedWindow's sash at `fraction` once it has a real size
+    (otherwise the pane with the larger requested width swallows the other)."""
+    def place(_event=None):
+        width = paned.winfo_width()
+        if width > 50:
+            paned.sashpos(0, int(width * fraction))
+            paned.unbind("<Configure>", bind_id)
+    bind_id = paned.bind("<Configure>", place, add="+")
+
+
+def section_header(parent, title, help_text=None, wraplength=600, top=0):
+    """Serif heading, a short hatched rule, then optional muted help text."""
+    ttk.Label(parent, text=title, style="Heading.TLabel").pack(anchor="w", pady=(top, 0))
+    HatchRule(parent, height=6, spacing=4, color=theme.RULE).pack(fill="x", pady=(2, 6))
+    if help_text:
+        ttk.Label(parent, text=help_text, style="Muted.TLabel", wraplength=wraplength,
+                  justify="left").pack(anchor="w", pady=(0, 6))
+
+
+class DropZone(tk.Canvas):
+    """Click-or-drop target: a dashed sheet with the hand-drawn column beside the prompt."""
+
+    def __init__(self, master, title, hint, on_paths, on_click=None, height=150):
+        super().__init__(master, height=height, bg=theme.SHEET, highlightthickness=0, bd=0,
+                         cursor="hand2" if on_click else "")
+        self._title, self._hint, self._hover = title, hint, False
+        self._art = theme.ink_image("column.png", height=height - 28)
+        self.bind("<Configure>", lambda e: self._draw())
         if on_click:
             self.bind("<Button-1>", lambda e: on_click())
-        add_drop_target(self, on_paths,
-                        on_enter=lambda: self.configure(bg=theme.COLORS["drop_hover"]),
-                        on_leave=lambda: self.configure(bg=theme.COLORS["drop_bg"]))
+        add_drop_target(self, on_paths, on_enter=lambda: self._set_hover(True),
+                        on_leave=lambda: self._set_hover(False))
+
+    def _set_hover(self, hover):
+        self._hover = hover
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        self.configure(bg=theme.PAPER_DEEP if self._hover else theme.SHEET)
+        self.create_rectangle(6, 6, w - 7, h - 7, outline=theme.INK if self._hover else theme.INK_SOFT,
+                              width=2 if self._hover else 1, dash=() if self._hover else (5, 4))
+        art_w = self._art.width()
+        self.create_image(22, h // 2, image=self._art, anchor="w")
+        text_x = 22 + art_w + max(14, (w - 22 - art_w - 180) // 2)
+        self.create_text(text_x, h // 2 - 12, text=self._title, font=theme.FONTS["drop"],
+                         fill=theme.INK, anchor="w")
+        self.create_text(text_x, h // 2 + 14, text=self._hint, font=theme.FONTS["drop_hint"],
+                         fill=theme.MUTED, anchor="w")
 
 
 class ImagePreview(ttk.Label):
-    """Shows an image scaled to fit, re-rendering (debounced) when resized."""
+    """Shows an image scaled to fit, re-rendering (debounced) when resized.
+    With no image, shows the faded column and an optional caption."""
 
-    def __init__(self, master, **kw):
-        super().__init__(master, anchor="center", **kw)
+    def __init__(self, master, placeholder_text="", **kw):
+        kw.setdefault("style", "Preview.TLabel")
+        super().__init__(master, anchor="center", compound="top", **kw)
         self._path = None
         self._photo = None
         self._after = None
+        self._placeholder_text = placeholder_text
         self.bind("<Configure>", lambda e: self._schedule())
 
     def show(self, path):
@@ -87,15 +145,16 @@ class ImagePreview(ttk.Label):
     def _render(self):
         self._after = None
         if not self._path:
-            self._photo = None
-            self.configure(image="", text="")
+            h = max(120, min(420, self.winfo_height() - 90)) // 20 * 20   # bucketed so the cache stays small
+            self._photo = theme.ink_image("column.png", height=h, opacity=0.22)
+            self.configure(image=self._photo, text=self._placeholder_text, compound="top")
             return
         w, h = self.winfo_width() - 8, self.winfo_height() - 8
         if w < 50 or h < 50:
             w, h = 500, 650
         try:
             self._photo = load_photo(self._path, w, h)
-            self.configure(image=self._photo, text="")
+            self.configure(image=self._photo, text="", compound="center")
         except Exception as e:  # noqa: BLE001 - any unreadable image just shows a message
             self.configure(image="", text=f"Can't preview image:\n{e}")
 
