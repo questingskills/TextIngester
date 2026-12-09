@@ -1,0 +1,19 @@
+# Personal learning data: handwriting photos and transcriptions. Never commit.
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Output documents
+*.docx
+~$*.docx
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
