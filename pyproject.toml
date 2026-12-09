@@ -1,0 +1,15 @@
+[project]
+name = "textingester"
+version = "0.2.0"
+description = "Drag-and-drop handwriting photos to Word, running locally on Ollama and learning your handwriting."
+requires-python = ">=3.11"
+dependencies = ["tkinterdnd2", "pillow", "python-docx"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-m 'not ollama'"      # run the real-model test with: pytest -m ollama
+markers = ["ollama: needs a running Ollama server with the model (skipped otherwise)"]

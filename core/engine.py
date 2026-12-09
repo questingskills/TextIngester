@@ -9,6 +9,8 @@ import urllib.request
 
 from PIL import Image, ImageOps
 
+from .learning import apply_fixes as _apply_fixes
+
 # ---------------- config ----------------
 OLLAMA_URL = "http://localhost:11434"
 MODEL = "qwen3-vl:8b-instruct"
@@ -139,7 +141,7 @@ def transcribe(path, store, exclude_id=None, apply_fixes=True):
     text = clean_output(chat(messages))
     if store.settings.get("ampersand_to_and", True):
         text = AMPERSAND_RE.sub("and", text)
-    return store.apply_fixes(text) if apply_fixes else text
+    return _apply_fixes(text, store.auto_fixes()) if apply_fixes else text
 
 
 def suggest_style(store):

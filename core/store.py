@@ -1,27 +1,27 @@
-"""Persistent "learning" data: handwriting samples, learned word fixes, style note, settings.
+"""Persistent learning data: handwriting samples, learned word fixes, style note, settings.
 
-Everything lives in ./data next to the app:
+Everything lives in <app dir>/data:
     data/samples/<id>.jpg   sample images (downscaled)
-    data/samples.json       [{id, image, text, pinned, source, created}]
+    data/samples.json       [{id, image, text, pinned, source, style, created}]
     data/corrections.json   {misread_lower: {"right": str, "count": int}}
     data/style.txt          free-text description of how the writer formats notes
     data/settings.json      small UI settings
+
+All methods are thread-safe (transcription reads the store from a worker thread).
 """
 
 import base64
 import datetime
-import difflib
 import json
 import os
-import re
 import threading
 import uuid
 
 from PIL import Image, ImageOps
 
+from .learning import AUTO_FIX_MIN_COUNT
+
 SAMPLE_MAX_SIDE = 1200
-AUTO_FIX_MIN_COUNT = 2      # a misreading seen this many times is fixed automatically
-MAX_FIX_WORDS = 3           # only learn fixes for short phrases, not whole rewritten sentences
 
 DEFAULT_SETTINGS = {
     "num_examples": 3,
@@ -33,8 +33,6 @@ DEFAULT_SETTINGS = {
 
 # Handwriting styles a sample can be tagged with. "mixed" = both on the same sample / unknown.
 STYLES = ("cursive", "print", "mixed")
-
-WORD_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9'&/\-]*")
 
 
 class Store:
@@ -87,6 +85,21 @@ class Store:
         with self._lock:
             return next((s for s in self.samples if s["id"] == sample_id), None)
 
+    def ordered_samples(self):
+        """Pinned first, newest first within each group."""
+        with self._lock:
+            samples = sorted(self.samples, key=lambda s: s["created"], reverse=True)
+        samples.sort(key=lambda s: not s.get("pinned"))   # stable sort keeps newest-first order
+        return samples
+
+    def style_counts(self):
+        with self._lock:
+            counts = dict.fromkeys(STYLES, 0)
+            for s in self.samples:
+                style = s.get("style", "mixed")
+                counts[style] = counts.get(style, 0) + 1
+            return counts
+
     def add_sample(self, image_path, text, source="manual", style="mixed"):
         sid = uuid.uuid4().hex[:12]
         fname = f"{sid}.jpg"
@@ -130,82 +143,53 @@ class Store:
             except OSError:
                 pass
 
-    def style_counts(self):
-        with self._lock:
-            counts = {st: 0 for st in STYLES}
-            for s in self.samples:
-                counts[s.get("style", "mixed")] = counts.get(s.get("style", "mixed"), 0) + 1
-            return counts
-
     def pick_examples(self, k, exclude_id=None):
         """Choose k examples so the model sees BOTH cursive and print whenever possible.
 
-        Priority order is pinned first, then newest. First pass reserves a slot for each
-        handwriting style that isn't covered yet (a "mixed" sample covers both); the rest
-        are filled in priority order. Returns [(base64_jpeg, text, style)].
+        Priority order is pinned first, then newest. The first pass reserves a slot for each
+        handwriting style that isn't covered yet (a "mixed" sample covers both); the rest are
+        filled in priority order. Returns [(base64_jpeg, text, style)].
         """
         k = max(0, k)
-        with self._lock:
-            pool = [s for s in self.samples
-                    if s["id"] != exclude_id and s["text"] and os.path.exists(self.sample_path(s))]
-            pool.sort(key=lambda s: s["created"], reverse=True)
-            pool.sort(key=lambda s: not s.get("pinned"))   # stable: pinned first, newest first within each
+        pool = [s for s in self.ordered_samples()
+                if s["id"] != exclude_id and s["text"] and os.path.exists(self.sample_path(s))]
 
-            def covers(s, style):
-                return s.get("style", "mixed") in (style, "mixed")
+        def covers(s, style):
+            return s.get("style", "mixed") in (style, "mixed")
 
-            chosen = []
-            if k >= 2:
-                for style in ("cursive", "print"):
-                    if len(chosen) < k and not any(covers(s, style) for s in chosen):
-                        best = next((s for s in pool if s.get("style") == style and s not in chosen), None)
-                        if best:
-                            chosen.append(best)
-            for s in pool:
-                if len(chosen) >= k:
-                    break
-                if s not in chosen:
-                    chosen.append(s)
-            chosen.sort(key=pool.index)   # keep priority order in the prompt
+        chosen = []
+        if k >= 2:
+            for style in ("cursive", "print"):
+                if len(chosen) < k and not any(covers(s, style) for s in chosen):
+                    best = next((s for s in pool if s.get("style") == style and s not in chosen), None)
+                    if best:
+                        chosen.append(best)
+        for s in pool:
+            if len(chosen) >= k:
+                break
+            if s not in chosen:
+                chosen.append(s)
+        chosen.sort(key=pool.index)   # keep priority order in the prompt
 
-            out = []
-            for s in chosen:
-                with open(self.sample_path(s), "rb") as f:
-                    out.append((base64.b64encode(f.read()).decode("ascii"), s["text"],
-                                s.get("style", "mixed")))
-            return out
+        out = []
+        for s in chosen:
+            with open(self.sample_path(s), "rb") as f:
+                out.append((base64.b64encode(f.read()).decode("ascii"), s["text"], s.get("style", "mixed")))
+        return out
 
     # ---------- learned word fixes ----------
-    def learn_from_edit(self, model_text, final_text):
-        """Diff model output vs the user's corrected text and record short word-level fixes."""
-        a = WORD_RE.findall(model_text)
-        b = WORD_RE.findall(final_text)
-        sm = difflib.SequenceMatcher(a=[w.lower() for w in a], b=[w.lower() for w in b], autojunk=False)
-        learned = []
-        for op, i1, i2, j1, j2 in sm.get_opcodes():
-            if op != "replace":
-                continue
-            wrong, right = a[i1:i2], b[j1:j2]
-            if len(wrong) == len(right) and len(wrong) > 1:
-                pairs = list(zip(wrong, right))   # e.g. two separate misread words
-            elif len(wrong) <= MAX_FIX_WORDS and len(right) <= MAX_FIX_WORDS:
-                pairs = [(" ".join(wrong), " ".join(right))]
-            else:
-                continue
-            for w, r in pairs:
-                if w.lower() != r.lower():
-                    learned.append((w, r))
+    def record_fixes(self, fixes):
+        """Count each (wrong, right) pair. A new `right` for a known misreading restarts its count."""
+        if not fixes:
+            return
         with self._lock:
-            for w, r in learned:
-                key = w.lower()
-                entry = self.corrections.get(key)
-                if entry and entry["right"] == r:
+            for wrong, right in fixes:
+                entry = self.corrections.get(wrong.lower())
+                if entry and entry["right"] == right:
                     entry["count"] += 1
                 else:
-                    self.corrections[key] = {"right": r, "count": 1}
-            if learned:
-                self._save("corrections.json", self.corrections)
-        return learned
+                    self.corrections[wrong.lower()] = {"right": right, "count": 1}
+            self._save("corrections.json", self.corrections)
 
     def delete_fix(self, wrong):
         with self._lock:
@@ -213,25 +197,12 @@ class Store:
             self._save("corrections.json", self.corrections)
 
     def top_fixes(self, limit=40):
+        """[(wrong, right, count)], most frequent first."""
         with self._lock:
             items = sorted(self.corrections.items(), key=lambda kv: -kv[1]["count"])
             return [(w, e["right"], e["count"]) for w, e in items[:limit]]
 
-    def apply_fixes(self, text):
-        """Whole-word replace misreadings seen at least AUTO_FIX_MIN_COUNT times."""
+    def auto_fixes(self):
+        """[(wrong, right)] seen often enough to apply automatically."""
         with self._lock:
-            fixes = [(w, e["right"]) for w, e in self.corrections.items()
-                     if e["count"] >= AUTO_FIX_MIN_COUNT]
-        for wrong, right in sorted(fixes, key=lambda f: -len(f[0])):
-            pattern = re.compile(r"(?<![\w'])" + re.escape(wrong).replace(r"\ ", r"\s+") + r"(?![\w'])",
-                                 re.IGNORECASE)
-            text = pattern.sub(lambda m, r=right: _match_case(m.group(0), r), text)
-        return text
-
-
-def _match_case(original, replacement):
-    if original.isupper() and len(original) > 1:
-        return replacement.upper()
-    if original[:1].isupper() and not replacement[:1].isupper():
-        return replacement[:1].upper() + replacement[1:]
-    return replacement
+            return [(w, e["right"]) for w, e in self.corrections.items() if e["count"] >= AUTO_FIX_MIN_COUNT]
