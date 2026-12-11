@@ -15,6 +15,7 @@ import datetime
 import json
 import os
 import threading
+import time
 import uuid
 
 from PIL import Image, ImageOps
@@ -33,6 +34,19 @@ DEFAULT_SETTINGS = {
 
 # Handwriting styles a sample can be tagged with. "mixed" = both on the same sample / unknown.
 STYLES = ("cursive", "print", "mixed")
+
+
+def _replace_with_retry(src, dst, attempts=8):
+    """os.replace, retried briefly: on Windows, antivirus or the search indexer can hold a
+    just-written file open for a moment, which makes the replace fail with Access Denied."""
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))   # up to ~1.4 s in total
 
 
 class Store:
@@ -63,7 +77,7 @@ class Store:
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, path)
+        _replace_with_retry(tmp, path)
 
     # ---------- settings / style ----------
     def set_setting(self, key, value):
